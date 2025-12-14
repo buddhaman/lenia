@@ -1,7 +1,12 @@
 {
   "permissions": {
     "allow": [
-      "WebSearch"
+      "WebSearch",
+      "Bash(npx tsc:*)",
+      "WebFetch(domain:github.com)",
+      "WebFetch(domain:chakazul.github.io)",
+      "WebFetch(domain:wpmedia.wolfram.com)",
+      "Bash(curl:*)"
     ]
   }
 }
