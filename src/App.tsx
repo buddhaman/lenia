@@ -21,9 +21,8 @@ const TOP_BAR_HEIGHT = 40
 function App() {
   const [fps, setFps] = useState(0)
   const [generation, setGeneration] = useState(0)
-  const [isRunning, setIsRunning] = useState(false)
+  const [isRunning, setIsRunning] = useState(true)
   const [species, setSpecies] = useState(7)
-  const [showAdvanced, setShowAdvanced] = useState(false)
   const [showParams, setShowParams] = useState(false)
   const [canvasSize, setCanvasSize] = useState({ width: 1200, height: 800 })
 

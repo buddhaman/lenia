@@ -5,4 +5,5 @@ export default defineConfig({
   plugins: [react()],
   assetsInclude: ['**/*.glsl'],
   assetsInline: 0,
+  base: '/demos/lenia/',
 })

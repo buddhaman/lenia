@@ -27,8 +27,8 @@ function LeniaCanvas({
   onFpsUpdate,
   onGenerationUpdate,
   onCellCountUpdate,
-  onReset,
-  onRandomize
+  onReset: _onReset,
+  onRandomize: _onRandomize
 }: LeniaCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const simulationRef = useRef<LeniaSim | null>(null)

@@ -194,6 +194,9 @@ export class MultiChannelLeniaSim {
     this.initializeWithNoise();
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+
+    // Start the animation loop (always running for camera updates)
+    this.animationId = requestAnimationFrame(this.loop);
   }
 
   private hash(p: [number, number]): [number, number] {
@@ -528,8 +531,6 @@ export class MultiChannelLeniaSim {
   }
 
   private loop = (timestamp: number): void => {
-    if (!this.isRunning) return;
-
     if (this.lastFrameTime && this.fpsCallback) {
       const delta = timestamp - this.lastFrameTime;
       const fps = 1000 / delta;
@@ -537,25 +538,23 @@ export class MultiChannelLeniaSim {
     }
     this.lastFrameTime = timestamp;
 
-    this.step();
+    // Only run simulation step if running
+    if (this.isRunning) {
+      this.step();
+    }
+
+    // Always render (so camera changes are visible even when paused)
     this.render();
 
     this.animationId = requestAnimationFrame(this.loop);
   };
 
   start(): void {
-    if (!this.isRunning) {
-      this.isRunning = true;
-      this.animationId = requestAnimationFrame(this.loop);
-    }
+    this.isRunning = true;
   }
 
   stop(): void {
     this.isRunning = false;
-    if (this.animationId !== null) {
-      cancelAnimationFrame(this.animationId);
-      this.animationId = null;
-    }
   }
 
   setParams(params: Partial<MultiChannelLeniaParams>): void {
@@ -642,6 +641,12 @@ export class MultiChannelLeniaSim {
 
   destroy(): void {
     this.stop();
+
+    // Cancel animation loop
+    if (this.animationId !== null) {
+      cancelAnimationFrame(this.animationId);
+      this.animationId = null;
+    }
 
     const gl = this.gl;
 
