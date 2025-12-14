@@ -6,7 +6,6 @@ interface MultiChannelLeniaCanvasProps {
   height: number
   isRunning: boolean
   species: number
-  isMobile: boolean
   onFpsUpdate: (fps: number) => void
   onGenerationUpdate: (gen: number) => void
   onCellCountUpdate: (count: number) => void
@@ -17,7 +16,6 @@ function MultiChannelLeniaCanvas({
   height,
   isRunning,
   species,
-  isMobile,
   onFpsUpdate,
   onGenerationUpdate,
   onCellCountUpdate

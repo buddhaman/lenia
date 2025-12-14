@@ -132,7 +132,6 @@ function App() {
             height={canvasSize.height}
             isRunning={isRunning}
             species={species}
-            isMobile={isMobile}
             onFpsUpdate={setFps}
             onGenerationUpdate={setGeneration}
             onCellCountUpdate={() => {}}
