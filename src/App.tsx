@@ -17,6 +17,7 @@ const SPECIES_DATA = [
 
 const SIDEBAR_WIDTH = 320
 const TOP_BAR_HEIGHT = 40
+const MOBILE_BREAKPOINT = 768
 
 function App() {
   const [fps, setFps] = useState(0)
@@ -24,26 +25,35 @@ function App() {
   const [isRunning, setIsRunning] = useState(true)
   const [species, setSpecies] = useState(7)
   const [showParams, setShowParams] = useState(false)
+  const [showDropdown, setShowDropdown] = useState(false)
+  const [isMobile, setIsMobile] = useState(false)
   const [canvasSize, setCanvasSize] = useState({ width: 1200, height: 800 })
 
   useEffect(() => {
-    const updateCanvasSize = () => {
-      const availableWidth = window.innerWidth - SIDEBAR_WIDTH
-      const availableHeight = window.innerHeight - TOP_BAR_HEIGHT
+    const updateLayout = () => {
+      const mobile = window.innerWidth < MOBILE_BREAKPOINT
+      setIsMobile(mobile)
       
-      // Use available space, with a minimum size
-      const width = Math.max(400, availableWidth)
-      const height = Math.max(300, availableHeight)
-      
-      setCanvasSize({ width, height })
+      if (mobile) {
+        // Full screen on mobile
+        setCanvasSize({
+          width: window.innerWidth,
+          height: window.innerHeight - TOP_BAR_HEIGHT
+        })
+      } else {
+        // Desktop with sidebar
+        const availableWidth = window.innerWidth - SIDEBAR_WIDTH
+        const availableHeight = window.innerHeight - TOP_BAR_HEIGHT
+        setCanvasSize({
+          width: Math.max(400, availableWidth),
+          height: Math.max(300, availableHeight)
+        })
+      }
     }
 
-    // Set initial size
-    updateCanvasSize()
-
-    // Update on resize
-    window.addEventListener('resize', updateCanvasSize)
-    return () => window.removeEventListener('resize', updateCanvasSize)
+    updateLayout()
+    window.addEventListener('resize', updateLayout)
+    return () => window.removeEventListener('resize', updateLayout)
   }, [])
 
   const handleReset = () => {
@@ -54,10 +64,43 @@ function App() {
     (window as any).__leniaRandomize?.()
   }
 
+  const handleSpeciesChange = (id: number) => {
+    setSpecies(id)
+    setShowDropdown(false)
+  }
+
+  const currentSpecies = SPECIES_DATA.find(s => s.id === species)
+
   return (
     <div className="app">
       <div className="top-bar">
-        <div className="title">LENIA.SYS</div>
+        <div className="title">LENIA</div>
+        
+        {isMobile ? (
+          <div className="species-dropdown">
+            <button 
+              className="dropdown-toggle"
+              onClick={() => setShowDropdown(!showDropdown)}
+            >
+              {currentSpecies?.name} ▼
+            </button>
+            {showDropdown && (
+              <div className="dropdown-menu">
+                {SPECIES_DATA.map(s => (
+                  <div
+                    key={s.id}
+                    className={`dropdown-item ${species === s.id ? 'active' : ''}`}
+                    onClick={() => handleSpeciesChange(s.id)}
+                  >
+                    <span className="dropdown-name">{s.name}</span>
+                    <span className="dropdown-desc">{s.desc}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        ) : null}
+
         <div className="controls">
           <button
             className={isRunning ? 'btn-active' : ''}
@@ -69,12 +112,17 @@ function App() {
           <button onClick={handleReset} title="Reset to initial state">
             ⟲
           </button>
-          <button onClick={handleRandomize}>[RAND]</button>
+          {!isMobile && (
+            <button onClick={handleRandomize}>[RAND]</button>
+          )}
         </div>
-        <div className="stats">
-          <span>FPS: {fps.toFixed(0)}</span>
-          <span>GEN: {generation}</span>
-        </div>
+
+        {!isMobile && (
+          <div className="stats">
+            <span>FPS: {fps.toFixed(0)}</span>
+            <span>GEN: {generation}</span>
+          </div>
+        )}
       </div>
 
       <div className="main-content">
@@ -84,99 +132,104 @@ function App() {
             height={canvasSize.height}
             isRunning={isRunning}
             species={species}
+            isMobile={isMobile}
             onFpsUpdate={setFps}
             onGenerationUpdate={setGeneration}
             onCellCountUpdate={() => {}}
           />
-          <div className="canvas-hint">
-            SHIFT+DRAG: PAN | SCROLL: ZOOM | CLICK: ADD
-          </div>
+          {!isMobile && (
+            <div className="canvas-hint">
+              SHIFT+DRAG: PAN | SCROLL: ZOOM | CLICK: ADD
+            </div>
+          )}
         </div>
 
-        <div className="sidebar">
-          <div className="section">
-            <div className="section-title">SPECIES</div>
-            <div className="species-list">
-              {SPECIES_DATA.map(s => (
-                <div
-                  key={s.id}
-                  className={`species-item ${species === s.id ? 'active' : ''}`}
-                  onClick={() => setSpecies(s.id)}
-                >
-                  <span className="species-id">{s.id}</span>
-                  <div className="species-info">
-                    <div className="species-name">{s.name}</div>
-                    <div className="species-desc">{s.desc}</div>
+        {!isMobile && (
+          <div className="sidebar">
+            <div className="section">
+              <div className="section-title">SPECIES</div>
+              <div className="species-list">
+                {SPECIES_DATA.map(s => (
+                  <div
+                    key={s.id}
+                    className={`species-item ${species === s.id ? 'active' : ''}`}
+                    onClick={() => setSpecies(s.id)}
+                  >
+                    <span className="species-id">{s.id}</span>
+                    <div className="species-info">
+                      <div className="species-name">{s.name}</div>
+                      <div className="species-desc">{s.desc}</div>
+                    </div>
                   </div>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          <div className="section">
-            <div
-              className="section-title clickable"
-              onClick={() => setShowParams(!showParams)}
-            >
-              PARAMETERS {showParams ? '[-]' : '[+]'}
-            </div>
-            {showParams && (
-              <div className="params-info">
-                <div className="param-note">
-                  Species parameters are pre-configured in the shader.
-                  Each species has 15 unique kernels with:
-                </div>
-                <div className="param-list">
-                  <div className="param-item">
-                    <strong>R</strong>: Kernel radius ({species === 3 ? '10' : '12'})
-                  </div>
-                  <div className="param-item">
-                    <strong>T</strong>: Time resolution ({species === 3 ? '10' : '2'})
-                  </div>
-                  <div className="param-item">
-                    <strong>betaLen</strong>: Kernel ring count (1-3)
-                  </div>
-                  <div className="param-item">
-                    <strong>beta0-2</strong>: Ring heights
-                  </div>
-                  <div className="param-item">
-                    <strong>μ</strong>: Growth center (15 kernels)
-                  </div>
-                  <div className="param-item">
-                    <strong>σ</strong>: Growth width (15 kernels)
-                  </div>
-                  <div className="param-item">
-                    <strong>η</strong>: Growth strength (15 kernels)
-                  </div>
-                  <div className="param-item">
-                    <strong>relR</strong>: Relative radius (15 kernels)
-                  </div>
-                  <div className="param-item">
-                    <strong>src/dst</strong>: Channel routing (RGB)
-                  </div>
-                </div>
-                <div className="param-note" style={{marginTop: '12px'}}>
-                  All parameters are stored as mat4 (4×4 matrices)
-                  in the GLSL shader for each species.
-                </div>
+                ))}
               </div>
-            )}
-          </div>
+            </div>
 
-          <div className="section">
-            <div className="section-title">INFO</div>
-            <div className="info-text">
-              Multi-channel Lenia is a continuous
-              cellular automaton with RGB channels.
+            <div className="section">
+              <div
+                className="section-title clickable"
+                onClick={() => setShowParams(!showParams)}
+              >
+                PARAMETERS {showParams ? '[-]' : '[+]'}
+              </div>
+              {showParams && (
+                <div className="params-info">
+                  <div className="param-note">
+                    Species parameters are pre-configured in the shader.
+                    Each species has 15 unique kernels with:
+                  </div>
+                  <div className="param-list">
+                    <div className="param-item">
+                      <strong>R</strong>: Kernel radius ({species === 3 ? '10' : '12'})
+                    </div>
+                    <div className="param-item">
+                      <strong>T</strong>: Time resolution ({species === 3 ? '10' : '2'})
+                    </div>
+                    <div className="param-item">
+                      <strong>betaLen</strong>: Kernel ring count (1-3)
+                    </div>
+                    <div className="param-item">
+                      <strong>beta0-2</strong>: Ring heights
+                    </div>
+                    <div className="param-item">
+                      <strong>μ</strong>: Growth center (15 kernels)
+                    </div>
+                    <div className="param-item">
+                      <strong>σ</strong>: Growth width (15 kernels)
+                    </div>
+                    <div className="param-item">
+                      <strong>η</strong>: Growth strength (15 kernels)
+                    </div>
+                    <div className="param-item">
+                      <strong>relR</strong>: Relative radius (15 kernels)
+                    </div>
+                    <div className="param-item">
+                      <strong>src/dst</strong>: Channel routing (RGB)
+                    </div>
+                  </div>
+                  <div className="param-note" style={{marginTop: '12px'}}>
+                    All parameters are stored as mat4 (4×4 matrices)
+                    in the GLSL shader for each species.
+                  </div>
+                </div>
+              )}
+            </div>
 
-              Each species exhibits unique behaviors
-              through inter-channel interactions and
-              multi-ring kernel convolutions.
+            <div className="section">
+              <div className="section-title">INFO</div>
+              <div className="info-text">
+                Multi-channel Lenia is a continuous
+                cellular automaton with RGB channels.
 
-              Based on the work of Bert Wang-Chak Chan.
+                Each species exhibits unique behaviors
+                through inter-channel interactions and
+                multi-ring kernel convolutions.
+
+                Based on the work of Bert Wang-Chak Chan.
+              </div>
             </div>
           </div>
-        </div>
+        )}
       </div>
     </div>
   )
