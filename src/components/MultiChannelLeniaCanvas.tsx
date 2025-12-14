@@ -32,10 +32,7 @@ function MultiChannelLeniaCanvas({
   const touchStateRef = useRef({
     lastTouches: [] as { x: number; y: number }[],
     lastPinchDist: 0,
-    isPinching: false,
-    isTouchPanning: false,
-    touchStartTime: 0,
-    touchStartPos: { x: 0, y: 0 }
+    isTwoFinger: false
   })
 
   useEffect(() => {
@@ -95,6 +92,22 @@ function MultiChannelLeniaCanvas({
     }
   }, [isRunning])
 
+  // Helper to add creature at screen position
+  const addCreatureAtPosition = useCallback((clientX: number, clientY: number) => {
+    if (!canvasRef.current || !simulationRef.current) return
+
+    const rect = canvasRef.current.getBoundingClientRect()
+    const canvasX = clientX - rect.left
+    const canvasY = clientY - rect.top
+
+    const world = simulationRef.current.screenToWorld(canvasX, canvasY, rect.width, rect.height)
+    const gridSize = 512
+    const gridX = world.x * gridSize
+    const gridY = world.y * gridSize
+
+    simulationRef.current.addCreatureAt(gridX, gridY)
+  }, [])
+
   // Calculate distance between two touch points
   const getTouchDistance = (touches: React.TouchList | { x: number; y: number }[]) => {
     if (Array.isArray(touches)) {
@@ -120,60 +133,40 @@ function MultiChannelLeniaCanvas({
     }
   }
 
-  // Touch handlers
+  // Touch handlers (preventDefault is handled by native event listeners)
+  // Single finger = draw creatures, Two fingers = pan/zoom
   const handleTouchStart = useCallback((e: React.TouchEvent<HTMLCanvasElement>) => {
-    e.preventDefault()
     const state = touchStateRef.current
     
     if (e.touches.length === 1) {
-      // Single touch - could be tap to add creature or start of pan
-      state.touchStartTime = Date.now()
-      state.touchStartPos = { x: e.touches[0].clientX, y: e.touches[0].clientY }
+      // Single touch - add creature immediately
+      state.isTwoFinger = false
       state.lastTouches = [{ x: e.touches[0].clientX, y: e.touches[0].clientY }]
-      state.isTouchPanning = false
-      state.isPinching = false
+      addCreatureAtPosition(e.touches[0].clientX, e.touches[0].clientY)
     } else if (e.touches.length === 2) {
-      // Two fingers - pinch/zoom or pan
-      state.isPinching = true
-      state.isTouchPanning = true
+      // Two fingers - pan/zoom mode
+      state.isTwoFinger = true
       state.lastPinchDist = getTouchDistance(e.touches)
       state.lastTouches = [
         { x: e.touches[0].clientX, y: e.touches[0].clientY },
         { x: e.touches[1].clientX, y: e.touches[1].clientY }
       ]
     }
-  }, [])
+  }, [addCreatureAtPosition])
 
   const handleTouchMove = useCallback((e: React.TouchEvent<HTMLCanvasElement>) => {
-    e.preventDefault()
     if (!simulationRef.current || !canvasRef.current) return
     
     const state = touchStateRef.current
     const camera = simulationRef.current.getCamera()
 
-    if (e.touches.length === 1 && !state.isPinching) {
-      // Single finger drag - pan
-      const dx = e.touches[0].clientX - state.lastTouches[0].x
-      const dy = e.touches[0].clientY - state.lastTouches[0].y
-      
-      // Check if we've moved enough to count as panning (not a tap)
-      const totalDx = e.touches[0].clientX - state.touchStartPos.x
-      const totalDy = e.touches[0].clientY - state.touchStartPos.y
-      if (Math.abs(totalDx) > 10 || Math.abs(totalDy) > 10) {
-        state.isTouchPanning = true
-      }
-
-      if (state.isTouchPanning) {
-        simulationRef.current.setCamera({
-          x: camera.x - (dx / width) / camera.zoom,
-          y: camera.y + (dy / height) / camera.zoom
-        })
-      }
-
+    if (e.touches.length === 1 && !state.isTwoFinger) {
+      // Single finger drag - keep drawing creatures
+      addCreatureAtPosition(e.touches[0].clientX, e.touches[0].clientY)
       state.lastTouches = [{ x: e.touches[0].clientX, y: e.touches[0].clientY }]
     } else if (e.touches.length === 2) {
       // Two finger gesture - pinch zoom + pan
-      state.isPinching = true
+      state.isTwoFinger = true
       
       // Handle zoom
       const currentDist = getTouchDistance(e.touches)
@@ -205,30 +198,18 @@ function MultiChannelLeniaCanvas({
         { x: e.touches[1].clientX, y: e.touches[1].clientY }
       ]
     }
-  }, [width, height])
+  }, [width, height, addCreatureAtPosition])
 
   const handleTouchEnd = useCallback((e: React.TouchEvent<HTMLCanvasElement>) => {
-    e.preventDefault()
     const state = touchStateRef.current
-
-    // Check if it was a quick tap (not a pan/pinch)
-    if (e.touches.length === 0 && !state.isTouchPanning && !state.isPinching) {
-      const tapDuration = Date.now() - state.touchStartTime
-      if (tapDuration < 300) {
-        // It's a tap - add creature
-        addCreatureAtPosition(state.touchStartPos.x, state.touchStartPos.y)
-      }
-    }
 
     // Reset state when all fingers lifted
     if (e.touches.length === 0) {
-      state.isPinching = false
-      state.isTouchPanning = false
+      state.isTwoFinger = false
       state.lastPinchDist = 0
       state.lastTouches = []
     } else if (e.touches.length === 1) {
-      // Went from 2 fingers to 1
-      state.isPinching = false
+      // Went from 2 fingers to 1 - stay in two finger mode to avoid accidental drawing
       state.lastTouches = [{ x: e.touches[0].clientX, y: e.touches[0].clientY }]
     }
   }, [])
@@ -268,21 +249,6 @@ function MultiChannelLeniaCanvas({
   const handleMouseLeave = () => {
     setIsMouseDown(false)
     setIsPanning(false)
-  }
-
-  const addCreatureAtPosition = (clientX: number, clientY: number) => {
-    if (!canvasRef.current || !simulationRef.current) return
-
-    const rect = canvasRef.current.getBoundingClientRect()
-    const canvasX = clientX - rect.left
-    const canvasY = clientY - rect.top
-
-    const world = simulationRef.current.screenToWorld(canvasX, canvasY, rect.width, rect.height)
-    const gridSize = 512
-    const gridX = world.x * gridSize
-    const gridY = world.y * gridSize
-
-    simulationRef.current.addCreatureAt(gridX, gridY)
   }
 
   const addCreatureAtMouse = (e: React.MouseEvent<HTMLCanvasElement>) => {
