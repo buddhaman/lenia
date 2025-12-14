@@ -15,6 +15,12 @@ export interface MultiChannelLeniaParams {
   species: number;
 }
 
+export interface CameraParams {
+  x: number;
+  y: number;
+  zoom: number;
+}
+
 export class MultiChannelLeniaSim {
   private gl: WebGL2RenderingContext;
   private canvas: HTMLCanvasElement;
@@ -31,6 +37,12 @@ export class MultiChannelLeniaSim {
 
   private params: MultiChannelLeniaParams = {
     species: 7
+  };
+
+  private camera: CameraParams = {
+    x: 0,
+    y: 0,
+    zoom: 1.0
   };
 
   private animationId: number | null = null;
@@ -273,8 +285,8 @@ export class MultiChannelLeniaSim {
     const data = new Float32Array(this.gridSize * this.gridSize * 4);
     gl.readPixels(0, 0, this.gridSize, this.gridSize, gl.RGBA, gl.FLOAT, data);
 
-    const gridX = Math.floor((x / this.canvas.width) * this.gridSize);
-    const gridY = this.gridSize - Math.floor((y / this.canvas.height) * this.gridSize) - 1;
+    const gridX = Math.floor(x);
+    const gridY = Math.floor(y);
     const radius = 20;
 
     for (let dy = -radius; dy <= radius; dy++) {
@@ -290,6 +302,49 @@ export class MultiChannelLeniaSim {
           // Add to random channel or all channels
           const channel = Math.floor(Math.random() * 3);
           data[idx + channel] = Math.min(1, data[idx + channel] + value);
+        }
+      }
+    }
+
+    gl.bindTexture(gl.TEXTURE_2D, this.stateTextures[this.currentIndex]);
+    gl.texImage2D(
+      gl.TEXTURE_2D,
+      0,
+      gl.RGBA32F,
+      this.gridSize,
+      this.gridSize,
+      0,
+      gl.RGBA,
+      gl.FLOAT,
+      data
+    );
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  }
+
+  // Add debug marker at world position
+  addDebugMarker(worldX: number, worldY: number, color: number): void {
+    const gl = this.gl;
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.framebuffers[this.currentIndex]);
+    const data = new Float32Array(this.gridSize * this.gridSize * 4);
+    gl.readPixels(0, 0, this.gridSize, this.gridSize, gl.RGBA, gl.FLOAT, data);
+
+    // World coords to grid coords
+    const gridX = Math.floor(worldX * this.gridSize);
+    const gridY = Math.floor(worldY * this.gridSize);
+    const radius = 30;
+
+    for (let dy = -radius; dy <= radius; dy++) {
+      for (let dx = -radius; dx <= radius; dx++) {
+        const dist = Math.sqrt(dx * dx + dy * dy);
+        if (dist < radius) {
+          const px = (gridX + dx + this.gridSize) % this.gridSize;
+          const py = (gridY + dy + this.gridSize) % this.gridSize;
+          const idx = (py * this.gridSize + px) * 4;
+
+          const value = Math.max(0, 1 - dist / radius);
+          data[idx + color] = Math.min(1, data[idx + color] + value);
         }
       }
     }
@@ -357,7 +412,14 @@ export class MultiChannelLeniaSim {
     gl.bindTexture(gl.TEXTURE_2D, this.stateTextures[this.currentIndex]);
 
     const uState = gl.getUniformLocation(this.displayProgram!, 'uState');
+    const uCamera = gl.getUniformLocation(this.displayProgram!, 'uCamera');
+    const uZoom = gl.getUniformLocation(this.displayProgram!, 'uZoom');
+    const uResolution = gl.getUniformLocation(this.displayProgram!, 'iResolution');
+
     gl.uniform1i(uState, 0);
+    gl.uniform2f(uCamera, this.camera.x, this.camera.y);
+    gl.uniform1f(uZoom, this.camera.zoom);
+    gl.uniform2f(uResolution, this.canvas.width, this.canvas.height);
 
     const position = gl.getAttribLocation(this.displayProgram!, 'position');
     gl.bindBuffer(gl.ARRAY_BUFFER, this.quadBuffer);
@@ -365,6 +427,104 @@ export class MultiChannelLeniaSim {
     gl.vertexAttribPointer(position, 2, gl.FLOAT, false, 0, 0);
 
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  }
+
+  setCamera(camera: Partial<CameraParams>): void {
+    this.camera = { ...this.camera, ...camera };
+  }
+
+  getCamera(): CameraParams {
+    return { ...this.camera };
+  }
+
+  // Calculate camera bounds in world space
+  // Returns the rectangle the camera sees in world coordinates [0, 1]
+  getCameraBounds(): { left: number, right: number, top: number, bottom: number, width: number, height: number } {
+    // Canvas aspect ratio (width / height)
+    const aspect = this.canvas.width / this.canvas.height;
+
+    // In world space, height is always 1.0 / zoom
+    // Width is scaled by aspect ratio
+    const worldHeight = 1.0 / this.camera.zoom;
+    const worldWidth = worldHeight * aspect;
+
+    // Camera center
+    const centerX = this.camera.x;
+    const centerY = this.camera.y;
+
+    // Camera bounds (can be outside [0, 1] due to panning, we'll wrap later)
+    const left = centerX - worldWidth / 2;
+    const right = centerX + worldWidth / 2;
+    const bottom = centerY - worldHeight / 2;
+    const top = centerY + worldHeight / 2;
+
+    return { left, right, top, bottom, width: worldWidth, height: worldHeight };
+  }
+
+  // Convert screen pixel coordinates to world coordinates (0-1)
+  // canvasX, canvasY are in pixels relative to canvas (0,0 = top-left)
+  screenToWorld(canvasX: number, canvasY: number, canvasWidth: number, canvasHeight: number): { x: number, y: number } {
+    // Get camera bounds in world space
+    const bounds = this.getCameraBounds();
+
+    console.log('Camera bounds:', bounds);
+
+    // Normalize canvas coordinates to [0, 1] (clip space)
+    const clipX = canvasX / canvasWidth;   // 0 = left, 1 = right
+    const clipY = canvasY / canvasHeight;  // 0 = top, 1 = bottom
+
+    console.log('Clip space:', clipX, clipY);
+
+    // Lerp from camera bounds
+    // clipX = 0 → bounds.left, clipX = 1 → bounds.right
+    // clipY = 0 → bounds.top, clipY = 1 → bounds.bottom
+    let worldX = bounds.left + clipX * bounds.width;
+    let worldY = bounds.top - clipY * bounds.height;  // Subtract because clipY increases down, worldY increases up
+
+    console.log('World before wrap:', worldX, worldY);
+
+    // Wrap to [0, 1] for torus topology (fmod)
+    worldX = ((worldX % 1) + 1) % 1;
+    worldY = ((worldY % 1) + 1) % 1;
+
+    console.log('World after wrap:', worldX, worldY);
+
+    return { x: worldX, y: worldY };
+  }
+
+  showCameraBounds(): void {
+    const bounds = this.getCameraBounds();
+
+    console.log('Showing camera bounds debug markers...');
+
+    // Top-left corner (RED)
+    let tlX = ((bounds.left % 1) + 1) % 1;
+    let tlY = ((bounds.top % 1) + 1) % 1;
+    this.addDebugMarker(tlX, tlY, 0);
+
+    // Top-right corner (GREEN)
+    let trX = ((bounds.right % 1) + 1) % 1;
+    let trY = ((bounds.top % 1) + 1) % 1;
+    this.addDebugMarker(trX, trY, 1);
+
+    // Bottom-left corner (BLUE)
+    let blX = ((bounds.left % 1) + 1) % 1;
+    let blY = ((bounds.bottom % 1) + 1) % 1;
+    this.addDebugMarker(blX, blY, 2);
+
+    // Bottom-right corner (WHITE - all channels)
+    let brX = ((bounds.right % 1) + 1) % 1;
+    let brY = ((bounds.bottom % 1) + 1) % 1;
+    this.addDebugMarker(brX, brY, 0);
+    this.addDebugMarker(brX, brY, 1);
+    this.addDebugMarker(brX, brY, 2);
+
+    console.log('Corners:', {
+      topLeft: [tlX, tlY],
+      topRight: [trX, trY],
+      bottomLeft: [blX, blY],
+      bottomRight: [brX, brY]
+    });
   }
 
   private loop = (timestamp: number): void => {
@@ -432,7 +592,40 @@ export class MultiChannelLeniaSim {
 
   randomize(): void {
     this.generation = 0;
-    this.initializeWithNoise();
+
+    const gl = this.gl;
+    const data = new Float32Array(this.gridSize * this.gridSize * 4);
+
+    // Truly random initialization
+    for (let y = 0; y < this.gridSize; y++) {
+      for (let x = 0; x < this.gridSize; x++) {
+        const idx = (y * this.gridSize + x) * 4;
+
+        // Random sparse noise
+        const threshold = 0.98; // 2% filled
+        const valueR = Math.random() > threshold ? Math.random() * 0.5 : 0;
+        const valueG = Math.random() > threshold ? Math.random() * 0.5 : 0;
+        const valueB = Math.random() > threshold ? Math.random() * 0.5 : 0;
+
+        data[idx] = valueR;
+        data[idx + 1] = valueG;
+        data[idx + 2] = valueB;
+        data[idx + 3] = 1;
+      }
+    }
+
+    gl.bindTexture(gl.TEXTURE_2D, this.stateTextures[0]);
+    gl.texImage2D(
+      gl.TEXTURE_2D,
+      0,
+      gl.RGBA32F,
+      this.gridSize,
+      this.gridSize,
+      0,
+      gl.RGBA,
+      gl.FLOAT,
+      data
+    );
 
     if (this.generationCallback) {
       this.generationCallback(0);
